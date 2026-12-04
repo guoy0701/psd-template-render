@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PSD 模板替换合成 · 测试页</title>
+<style>
+body{font-family:system-ui,"Noto Sans SC","Microsoft YaHei",sans-serif;margin:0;background:#f4f6fa;color:#222}
+header{background:#1d2a44;color:#fff;padding:12px 20px;font-size:18px}
+main{display:flex;gap:16px;padding:16px;flex-wrap:wrap}
+section{background:#fff;border-radius:10px;padding:14px;box-shadow:0 1px 4px #0001}
+#left{flex:1 1 520px}#right{flex:1 1 420px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #eee;padding:5px 4px;text-align:left;vertical-align:top}
+img{max-width:100%;border:1px solid #ddd}.muted{color:#888;font-size:12px}.warn{color:#c40;font-size:12px}
+button{background:#2f6fec;color:#fff;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}input[type=text]{width:95%}
+</style></head><body>
+<header>PSD 模板替换合成 · 测试页 <span class="muted" style="color:#9ab">上传模板 → 标记图层 → 换图改字 → 出图</span></header>
+<main>
+<section id="left">
+  <p>API Key（服务端没设可留空）：<input id="key" size="20"> &nbsp; PSD：<input type="file" id="psd" accept=".psd"> <button onclick="upload()">上传</button></p>
+  <p class="muted" id="tinfo"></p>
+  <table id="layers"></table>
+  <p><button onclick="saveMarks()">保存标记</button> <button onclick="render()">合成出图</button></p>
+</section>
+<section id="right"><b>原模板</b><div id="orig"></div><b>合成结果</b> <span class="muted" id="ms"></span><div id="out"></div><div id="warn" class="warn"></div></section>
+</main>
+<script>
+let T=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const H=()=>{const k=document.getElementById('key').value;return k?{'X-Api-Key':k}:{}};
+async function j(r){if(!r.ok){alert((await r.json()).error||r.status);throw r;}return r.json()}
+async function upload(){const f=document.getElementById('psd').files[0];if(!f)return;
+  T=await j(await fetch('/api/templates',{method:'POST',headers:{...H(),'Content-Type':'application/octet-stream'},body:f}));show();
+  const b=await (await fetch(`/api/templates/${T.id}/preview.png`,{headers:H()})).blob();
+  document.getElementById('orig').innerHTML=`<img src="${URL.createObjectURL(b)}">`;}
+function show(){document.getElementById('tinfo').textContent=`模板 ${T.id} · ${T.width}×${T.height} · ${T.layers.length} 个图层`;
+  let h='<tr><th>图层</th><th>类型</th><th>标记</th><th>替换内容</th></tr>';
+  for(const L of T.layers.slice().reverse()){
+    const sel=L.kind==='group'?'fixed':`<select data-id="${L.id}">${['fixed','image','text'].filter(r=>r!=='text'||L.kind==='type').map(r=>`<option ${r===L.role?'selected':''}>${r}</option>`).join('')}</select>`;
+    let inp='';if(L.role==='image')inp=`<input type="file" accept="image/*" data-img="${L.id}"><div class="muted">框 ${L.frame.w}×${L.frame.h}（${L.frame.ratio_text}）</div>`;
+    if(L.role==='text')inp=`<input type="text" data-txt="${L.id}" value="${esc(L.text.content)}"><div class="muted">${esc(L.text.font)} ${L.text.size}px ${L.text.color}</div>`;
+    const fx=L.effects.length?`<div class="muted">${esc(L.effects.join(' '))}</div>`:'';const un=L.unsupported.length?`<div class="warn">${esc(L.unsupported.join('；'))}</div>`:'';
+    h+=`<tr><td>${esc(L.path)}<div class="muted">#${L.id} ${L.blend_mode}${L.clipping?' 剪贴':''}${L.has_mask?' 蒙版':''}</div>${fx}${un}</td><td>${L.kind}</td><td>${sel}</td><td>${inp}</td></tr>`;}
+  document.getElementById('layers').innerHTML=h;}
+async function saveMarks(){const layers={};document.querySelectorAll('select[data-id]').forEach(s=>layers[s.dataset.id]=s.value);
+  T=await j(await fetch(`/api/templates/${T.id}/marks`,{method:'POST',headers:{...H(),'Content-Type':'application/json'},body:JSON.stringify({layers})}));show();}
+const b64=f=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(f)});
+async function render(){const images={},texts={};
+  for(const i of document.querySelectorAll('input[data-img]'))if(i.files[0])images[i.dataset.img]=await b64(i.files[0]);
+  document.querySelectorAll('input[data-txt]').forEach(i=>texts[i.dataset.txt]=i.value);
+  const r=await fetch(`/api/templates/${T.id}/render`,{method:'POST',headers:{...H(),'Content-Type':'application/json'},body:JSON.stringify({images,texts,return:'base64'})});
+  const d=await j(r);document.getElementById('out').innerHTML=`<img src="data:${d.content_type};base64,${d.image}">`;
+  document.getElementById('ms').textContent=`${d.ms} ms`;document.getElementById('warn').textContent=d.warnings.join('；');}
+</script></body></html>
